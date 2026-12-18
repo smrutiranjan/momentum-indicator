@@ -1,0 +1,123 @@
+//@version=6
+indicator("Mishra - VWAP Red Candle Breakout BUY", overlay=true)
+
+// ===== INPUTS =====
+maxDistance = input.float(15, "Maximum VWAP Distance (Points)", minval=0)
+minBodyPercent = input.float(50, "Minimum Body Above VWAP (%)", minval=0, maxval=100)
+cooldownMinutes = input.int(30, "BUY Cooldown (Minutes)", minval=0)
+maxBuyPerDay = input.int(6, "Maximum BUY Per Day", minval=1)
+redLookback = input.int(3, "Previous Candle Lookback", minval=1, maxval=20)
+
+// ===== VWAP =====
+vwapValue = ta.vwap(hlc3)
+
+// ===== PLOT =====
+plot(vwapValue, "VWAP", color=color.blue, linewidth=1)
+
+// ===== TIMEFRAME CHECK =====
+validTimeframe = timeframe.isminutes and timeframe.multiplier == 5
+
+// ===== DAILY RESET =====
+newDay = timeframe.change("D")
+
+var int buyCount = 0
+var int lastBuyTime = na
+
+if newDay
+    buyCount := 0
+    lastBuyTime := na
+
+// ===== CHECK 1: GREEN CANDLE =====
+bullishCandle = close > open
+
+// ===== CHECK 2: CLOSE ABOVE VWAP =====
+priceValid = close > vwapValue
+
+// ===== CHECK 3: BODY ABOVE VWAP =====
+bodySize = math.abs(close - open)
+
+bodyAboveVWAP = math.max(0, close - math.max(open, vwapValue))
+
+bodyAbovePercent = bullishCandle and bodySize > 0 ?
+     (bodyAboveVWAP / bodySize) * 100 : 0.0
+
+bodyValid = bodyAbovePercent >= minBodyPercent
+
+// ===== CHECK 4: VWAP DISTANCE =====
+vwapDistance = close - vwapValue
+
+distanceValid = vwapDistance > 0 and
+     vwapDistance <= maxDistance
+
+// ===== CHECK 5: FIND PREVIOUS RED CANDLE =====
+float redCandleOpen = na
+int redCandleIndex = na
+
+for i = 1 to redLookback
+    sameDay = time("D")[i] == time("D")
+    isRedCandle = close[i] < open[i]
+
+    if sameDay and isRedCandle
+        redCandleOpen := open[i]
+        redCandleIndex := i
+        break
+
+redCandleFound = not na(redCandleOpen)
+
+// ===== CHECK 6: RED CANDLE BREAKOUT =====
+redBreakoutValid = redCandleFound and
+     close > redCandleOpen
+
+// ===== CHECK 7: COOLDOWN =====
+cooldownPassed = na(lastBuyTime) or
+     (time_close - lastBuyTime >= cooldownMinutes * 60000)
+
+// ===== CHECK 8: DAILY BUY LIMIT =====
+buyLimitValid = buyCount < maxBuyPerDay
+
+// ===== FINAL BUY CONDITION =====
+buySignal = validTimeframe and
+     bullishCandle and
+     priceValid and
+     bodyValid and
+     distanceValid and
+     redBreakoutValid and
+     cooldownPassed and
+     buyLimitValid and
+     barstate.isconfirmed
+
+// ===== UPDATE BUY COUNT =====
+if buySignal
+    buyCount += 1
+    lastBuyTime := time_close
+
+// ===== BUY SIGNAL =====
+plotshape(buySignal,
+     title="BUY",
+     style=shape.labelup,
+     location=location.belowbar,
+     color=color.green,
+     text="BUY",
+     textcolor=color.white,
+     size=size.small)
+
+// ===== DEBUG VALUES =====
+plot(vwapDistance, "Close to VWAP Distance",
+     display=display.data_window)
+
+plot(bodyAbovePercent, "Body Above VWAP (%)",
+     display=display.data_window)
+
+plot(redCandleOpen, "Previous Red Candle Open",
+     display=display.data_window)
+
+plot(redCandleIndex, "Red Candle Position",
+     display=display.data_window)
+
+plot(buyCount, "Daily BUY Count",
+     display=display.data_window)
+
+// ===== ALERT =====
+alertcondition(buySignal,
+     title="VWAP Red Candle Breakout BUY",
+     message="BUY: Green candle above VWAP and previous red candle opening price.")
